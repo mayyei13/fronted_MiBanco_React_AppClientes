@@ -179,16 +179,19 @@ class BankProducts {
     required this.savings,
     required this.credit,
     required this.movements,
+    this.applications = const [],
   });
 
   final SavingsAccount savings;
   final CreditProduct credit;
   final List<Movement> movements;
+  final List<ClientCreditApplication> applications;
 
   factory BankProducts.fromCoreSummary(Map<String, dynamic> json) {
     final cuentas = _asListOfMaps(json['cuentas']);
     final creditos = _asListOfMaps(json['creditos']);
     final movimientos = _asListOfMaps(json['movimientos']);
+    final solicitudes = _asListOfMaps(json['solicitudes']);
     final cronogramas = _asMap(json['cronogramas']);
 
     final cuenta = cuentas.isEmpty ? <String, dynamic>{} : cuentas.first;
@@ -278,8 +281,32 @@ class BankProducts {
                   ),
                 )
                 .toList(),
+      applications: solicitudes
+          .map(
+            (item) => ClientCreditApplication(
+              fileNumber: _text(item['numero_expediente'], 'Sin expediente'),
+              requestedAmount: _jsonDouble(item['monto_solicitado']),
+              approvedAmount: _jsonDouble(item['monto_aprobado']),
+              status: _text(item['estado'], 'enviado'),
+            ),
+          )
+          .toList(),
     );
   }
+}
+
+class ClientCreditApplication {
+  const ClientCreditApplication({
+    required this.fileNumber,
+    required this.requestedAmount,
+    required this.approvedAmount,
+    required this.status,
+  });
+
+  final String fileNumber;
+  final double requestedAmount;
+  final double approvedAmount;
+  final String status;
 }
 
 class SavingsAccount {
@@ -1044,17 +1071,38 @@ class ClientShell extends StatefulWidget {
 
 class _ClientShellState extends State<ClientShell> {
   int selectedIndex = 0;
+  late BankProducts products;
+  bool refreshing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    products = widget.products;
+  }
+
+  Future<void> refreshProducts() async {
+    setState(() => refreshing = true);
+    try {
+      final summary = await const CoreApiClient().loadCustomerSummary(
+        widget.document,
+      );
+      if (!mounted) return;
+      setState(() => products = BankProducts.fromCoreSummary(summary));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Productos y movimientos actualizados.')),
+      );
+    } finally {
+      if (mounted) setState(() => refreshing = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final pages = [
-      DashboardPage(profile: widget.profile, products: widget.products),
-      SavingsPage(products: widget.products),
-      CreditsPage(profile: widget.profile, products: widget.products),
-      PaymentsPage(
-        token: widget.token,
-        accountNumber: widget.products.savings.number,
-      ),
+      DashboardPage(profile: widget.profile, products: products),
+      SavingsPage(products: products),
+      CreditsPage(profile: widget.profile, products: products),
+      PaymentsPage(token: widget.token, accountNumber: products.savings.number),
       ProfilePage(profile: widget.profile),
     ];
 
@@ -1071,6 +1119,20 @@ class _ClientShellState extends State<ClientShell> {
           ),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Actualizar productos',
+            onPressed: refreshing ? null : refreshProducts,
+            icon: refreshing
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.refresh),
+          ),
           IconButton(
             tooltip: 'Notificaciones',
             onPressed: () {},
@@ -1277,6 +1339,9 @@ class CreditsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final credit = products.credit;
+    final disbursedApplications = products.applications
+        .where((item) => item.status.toLowerCase() == 'desembolsado')
+        .toList();
     final progress = 1 - (credit.pending / credit.principal);
     final totalScheduled = credit.installments.fold<double>(
       0,
@@ -1366,6 +1431,70 @@ class CreditsPage extends StatelessWidget {
               ],
             ),
           ),
+          if (disbursedApplications.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            ...disbursedApplications.map(
+              (application) => Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [AppColors.green, AppColors.lime],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(26),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x30007A2D),
+                      blurRadius: 18,
+                      offset: Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    const CircleAvatar(
+                      radius: 26,
+                      backgroundColor: Colors.white,
+                      foregroundColor: AppColors.green,
+                      child: Icon(Icons.verified, size: 30),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Solicitud aprobada y desembolsada',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            'Tu solicitud de ${money(application.approvedAmount)} fue aprobada. El abono ya figura en tus movimientos.',
+                            style: const TextStyle(color: Colors.white),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            application.fileNumber,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 18),
           FilledButton.icon(
             onPressed: () {
@@ -2947,9 +3076,13 @@ class InfoRow extends StatelessWidget {
 
 BoxDecoration boxDecoration({Color accent = AppColors.green}) {
   return BoxDecoration(
-    color: Colors.white,
-    borderRadius: BorderRadius.circular(18),
-    border: Border(left: BorderSide(color: accent, width: 4)),
+    gradient: LinearGradient(
+      colors: [Colors.white, accent.withValues(alpha: 0.10)],
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+    ),
+    borderRadius: BorderRadius.circular(24),
+    border: Border.all(color: accent.withValues(alpha: 0.38)),
     boxShadow: [
       BoxShadow(
         color: accent.withValues(alpha: 0.08),
