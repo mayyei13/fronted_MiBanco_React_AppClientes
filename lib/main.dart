@@ -60,18 +60,16 @@ const demoDni = '72028183';
 const demoEmail = 'alumno1@example.com';
 const demoPassword = '12345';
 const secureStorage = FlutterSecureStorage();
-const coreBaseUrl = String.fromEnvironment(
+const configuredCoreBaseUrl = String.fromEnvironment(
   'CORE_BASE_URL',
-  defaultValue: 'http://10.0.2.2:8003',
+  defaultValue: '',
 );
 const fallbackCoreBaseUrl = 'http://127.0.0.1:8003';
-const webCoreBaseUrl = 'https://backend-corebancof.onrender.com';
-String get primaryCoreBaseUrl {
-  if (coreBaseUrl.isNotEmpty && coreBaseUrl != 'http://10.0.2.2:8003') {
-    return coreBaseUrl;
-  }
-  return kIsWeb ? webCoreBaseUrl : coreBaseUrl;
-}
+const androidEmulatorCoreBaseUrl = 'http://10.0.2.2:8003';
+const webCoreBaseUrl = 'https://backend-core-mibanco.onrender.com';
+String get primaryCoreBaseUrl => configuredCoreBaseUrl.isNotEmpty
+    ? configuredCoreBaseUrl
+    : (kIsWeb ? webCoreBaseUrl : androidEmulatorCoreBaseUrl);
 
 final demoProfile = UserProfile(
   name: 'Jose Delgadillo',
@@ -455,6 +453,7 @@ class CoreApiClient {
     try {
       return await _postApplication(primaryCoreBaseUrl, body);
     } catch (_) {
+      if (kIsWeb) rethrow;
       return _postApplication(fallbackCoreBaseUrl, body);
     }
   }
@@ -463,6 +462,7 @@ class CoreApiClient {
     try {
       return await _getCases(primaryCoreBaseUrl);
     } catch (_) {
+      if (kIsWeb) rethrow;
       return _getCases(fallbackCoreBaseUrl);
     }
   }
@@ -475,6 +475,7 @@ class CoreApiClient {
     try {
       return await _postLogin(primaryCoreBaseUrl, body);
     } catch (_) {
+      if (kIsWeb) rethrow;
       return _postLogin(fallbackCoreBaseUrl, body);
     }
   }
@@ -498,6 +499,7 @@ class CoreApiClient {
     try {
       await _postRegister(primaryCoreBaseUrl, body);
     } catch (_) {
+      if (kIsWeb) rethrow;
       await _postRegister(fallbackCoreBaseUrl, body);
     }
   }
@@ -506,6 +508,7 @@ class CoreApiClient {
     try {
       return await _getSummary(primaryCoreBaseUrl, document);
     } catch (_) {
+      if (kIsWeb) rethrow;
       return _getSummary(fallbackCoreBaseUrl, document);
     }
   }
@@ -529,6 +532,7 @@ class CoreApiClient {
     try {
       await _postOperation(primaryCoreBaseUrl, token, body);
     } catch (_) {
+      if (kIsWeb) rethrow;
       await _postOperation(fallbackCoreBaseUrl, token, body);
     }
   }
